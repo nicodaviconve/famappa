@@ -1,0 +1,17 @@
+create extension if not exists postgis;
+create table if not exists public.places (id uuid primary key default gen_random_uuid(), osm_id text unique, name text not null, category text not null, lat double precision not null check(lat between 35 and 48), lon double precision not null check(lon between 6 and 19), services jsonb not null default '{}', source text, verified_at timestamptz, published boolean not null default false);
+create table if not exists public.events (id uuid primary key default gen_random_uuid(), name text not null, address text not null, starts_at timestamptz not null, ends_at timestamptz, source text, age_min int, age_max int, price text, published boolean not null default false, cancelled boolean not null default false);
+create table if not exists public.sources (id uuid primary key default gen_random_uuid(), url text unique not null, region text, license text, enabled boolean default false, last_checked timestamptz);
+create table if not exists public.reports (id uuid primary key default gen_random_uuid(), kind text not null check(kind in ('luogo','evento')), name text not null check(char_length(name) between 1 and 150), category text not null, address text not null check(char_length(address) between 1 and 300), date date, time time, source text check(char_length(source)<=1000), notes text check(char_length(notes)<=2000), created_at timestamptz default now());
+alter table public.places enable row level security;
+alter table public.events enable row level security;
+alter table public.sources enable row level security;
+alter table public.reports enable row level security;
+create policy places_read on public.places for select to anon,authenticated using(published);
+create policy events_read on public.events for select to anon,authenticated using(published and not cancelled);
+create policy reports_insert on public.reports for insert to anon,authenticated with check(kind='luogo' or date is not null);
+revoke all on public.places,public.events,public.sources,public.reports from anon,authenticated;
+grant select on public.places,public.events to anon,authenticated;
+grant insert(kind,name,category,address,date,time,source,notes) on public.reports to anon,authenticated;
+create index if not exists places_bbox on public.places(lat,lon);
+create index if not exists events_date on public.events(starts_at);
