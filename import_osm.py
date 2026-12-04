@@ -1,0 +1,46 @@
+import os, sys, time
+import osmium
+import requests
+URL=os.environ['SUPABASE_URL'].rstrip('/')+'/rest/v1/places'
+KEY=os.environ['SUPABASE_SERVICE_ROLE_KEY']
+session=requests.Session(); session.headers.update({'apikey':KEY,'Authorization':'Bearer '+KEY,'Prefer':'resolution=merge-duplicates,return=minimal'})
+class Importer(osmium.SimpleHandler):
+    def __init__(self):
+        super().__init__(); self.batch=[]; self.count=0
+    def flush(self):
+        if not self.batch:return
+        for attempt in range(5):
+            try:
+                r=session.post(URL,params={'on_conflict':'osm_id'},json=self.batch,timeout=90)
+                if r.status_code not in (429,500,502,503,504):
+                    r.raise_for_status(); break
+            except (requests.Timeout,requests.ConnectionError):
+                pass
+            time.sleep(2**attempt)
+        else: raise RuntimeError('Importazione interrotta: errore temporaneo API')
+        self.count+=len(self.batch); self.batch=[]
+        if self.count%5000==0:print(self.count,flush=True)
+    def add(self,obj,typ,lat,lon):
+        t=obj.tags
+        category=next((c for k,v,c in [('leisure','playground','Parchi giochi'),('amenity','library','Biblioteche'),('amenity','restaurant','Ristoranti'),('tourism','museum','Musei'),('leisure','park','Parchi'),('leisure','indoor_play','Ludoteche'),('tourism','zoo','Zoo')] if t.get(k)==v),None)
+        changing=t.get('changing_table')=='yes'
+        if not category and changing:category='Fasciatoi'
+        if not category or not (35<=lat<=48 and 6<=lon<=19):return
+        services={k:True for k in ('changing_table','highchair','wheelchair') if t.get(k)=='yes'}
+        self.batch.append(dict(osm_id=f'{typ}{obj.orig_id() if typ != "node" else obj.id}',name=t.get('name') or category,category=category,lat=lat,lon=lon,services=services,source='OpenStreetMap',published=True))
+        if len(self.batch)>=500:self.flush()
+    def node(self,n):
+        if n.location.valid():self.add(n,'node',n.location.lat,n.location.lon)
+    def area(self,a):
+        try:
+            import json
+            from shapely.geometry import shape
+            p=shape(json.loads(osmium.geom.GeoJSONFactory().create_multipolygon(a))).representative_point()
+        except (RuntimeError,ValueError):return
+        # area IDs encode the original way/relation ID
+        self.add(a,'way' if a.from_way() else 'relation',p.y,p.x)
+        # use original OSM ID, not derived area ID
+    
+# area IDs must be converted before constructing the key
+if __name__=='__main__':
+    h=Importer(); h.apply_file(sys.argv[1],locations=True,idx='flex_mem'); h.flush(); print(f'Importati o aggiornati: {h.count}')
