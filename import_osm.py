@@ -3,7 +3,14 @@ import osmium
 import requests
 URL=os.environ['SUPABASE_URL'].rstrip('/')+'/rest/v1/places'
 KEY=os.environ['SUPABASE_SERVICE_ROLE_KEY']
-session=requests.Session(); session.headers.update({'apikey':KEY,'Authorization':'Bearer '+KEY,'Prefer':'resolution=merge-duplicates,return=minimal'})
+session = requests.Session()
+session.headers.update({
+    'apikey': KEY,
+    'Prefer': 'resolution=merge-duplicates,return=minimal'
+})
+
+if not KEY.startswith('sb_secret_'):
+    session.headers['Authorization'] = 'Bearer ' + KEY
 class Importer(osmium.SimpleHandler):
     def __init__(self):
         super().__init__(); self.batch=[]; self.count=0
@@ -13,7 +20,10 @@ class Importer(osmium.SimpleHandler):
             try:
                 r=session.post(URL,params={'on_conflict':'osm_id'},json=self.batch,timeout=90)
                 if r.status_code not in (429,500,502,503,504):
-                    r.raise_for_status(); break
+                    if not r.ok:
+                        print(r.status_code, r.text, flush=True)
+                    r.raise_for_status()
+                    break
             except (requests.Timeout,requests.ConnectionError):
                 pass
             time.sleep(2**attempt)
