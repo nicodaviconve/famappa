@@ -1,4 +1,4 @@
-import os, sys, time
+import os, sys, time, re
 import osmium
 import requests
 URL=os.environ['SUPABASE_URL'].rstrip('/')+'/rest/v1/places'
@@ -38,14 +38,15 @@ class Importer(osmium.SimpleHandler):
             category,subtype='Salute','Ospedale'
         if t.get('amenity')=='pharmacy' or t.get('healthcare')=='pharmacy':
             category,subtype='Salute','Farmacia'
-        if t.get('emergency')=='emergency_ward':
+        name=(t.get('name') or '').lower()
+        if t.get('emergency')=='emergency_ward' or t.get('healthcare')=='emergency_ward' or (category=='Salute' and subtype=='Ospedale' and t.get('emergency')=='yes') or (re.search(r'\bpronto soccorso\b',name) and (t.get('healthcare') or t.get('amenity') in ('hospital','clinic','doctors'))):
             category,subtype='Salute','Pronto soccorso'
-        if t.get('healthcare')=='out_of_hours' or t.get('healthcare:speciality')=='out_of_hours' or t.get('emergency')=='out_of_hours':
+        if t.get('healthcare')=='out_of_hours' or t.get('healthcare:speciality')=='out_of_hours' or t.get('emergency')=='out_of_hours' or (re.search(r'\b(guardia medica|continuità assistenziale|continuita assistenziale)\b',name) and (t.get('healthcare') or t.get('amenity') in ('clinic','doctors','hospital'))):
             category,subtype='Salute','Continuità assistenziale'
         if t.get('leisure')=='water_park':
             category,subtype='Piscine e acquapark','Acquapark'
         elif t.get('leisure')=='swimming_pool' or (t.get('leisure')=='sports_centre' and 'swimming' in (t.get('sport') or '').split(';')):
-            if t.get('access') not in ('private','no','customers'):
+            if t.get('access') in ('yes','public','permissive') or (t.get('leisure')=='sports_centre' and t.get('access') not in ('private','no')):
                 category,subtype='Piscine e acquapark','Piscina'
         changing=t.get('changing_table')=='yes'
         if not category and changing:category='Fasciatoi'
@@ -53,6 +54,8 @@ class Importer(osmium.SimpleHandler):
         services={k:True for k in ('changing_table','highchair','wheelchair') if t.get(k)=='yes'}
         if subtype:
             services['subtype']=subtype
+            if subtype=='Piscina': services['pool_eligible']=True
+            if subtype=='Pronto soccorso' and (t.get('amenity')=='hospital' or t.get('healthcare')=='hospital'): services['hospital']=True
             for k in ('opening_hours','phone','contact:phone','website','contact:website','access'):
                 if t.get(k): services[k]=t.get(k)
             for k in ('indoor','outdoor','fee','emergency'):
