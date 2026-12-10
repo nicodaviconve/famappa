@@ -36,6 +36,8 @@ class Importer(osmium.SimpleHandler):
         subtype=None
         if t.get('amenity')=='hospital' or t.get('healthcare')=='hospital':
             category,subtype='Salute','Ospedale'
+        if t.get('amenity')=='pharmacy' or t.get('healthcare')=='pharmacy':
+            category,subtype='Salute','Farmacia'
         if t.get('emergency')=='emergency_ward':
             category,subtype='Salute','Pronto soccorso'
         if t.get('healthcare')=='out_of_hours' or t.get('healthcare:speciality')=='out_of_hours' or t.get('emergency')=='out_of_hours':
