@@ -33,10 +33,28 @@ class Importer(osmium.SimpleHandler):
     def add(self,obj,typ,lat,lon):
         t=obj.tags
         category=next((c for k,v,c in [('leisure','playground','Parchi giochi'),('amenity','library','Biblioteche'),('amenity','restaurant','Ristoranti'),('tourism','museum','Musei'),('leisure','park','Parchi'),('leisure','indoor_play','Ludoteche'),('tourism','zoo','Zoo')] if t.get(k)==v),None)
+        subtype=None
+        if t.get('amenity')=='hospital' or t.get('healthcare')=='hospital':
+            category,subtype='Salute','Ospedale'
+        if t.get('emergency')=='emergency_ward':
+            category,subtype='Salute','Pronto soccorso'
+        if t.get('healthcare')=='out_of_hours' or t.get('healthcare:speciality')=='out_of_hours' or t.get('emergency')=='out_of_hours':
+            category,subtype='Salute','Continuità assistenziale'
+        if t.get('leisure')=='water_park':
+            category,subtype='Piscine e acquapark','Acquapark'
+        elif t.get('leisure')=='swimming_pool' or (t.get('leisure')=='sports_centre' and 'swimming' in (t.get('sport') or '').split(';')):
+            if t.get('access') not in ('private','no','customers'):
+                category,subtype='Piscine e acquapark','Piscina'
         changing=t.get('changing_table')=='yes'
         if not category and changing:category='Fasciatoi'
         if not category or not (35<=lat<=48 and 6<=lon<=19):return
         services={k:True for k in ('changing_table','highchair','wheelchair') if t.get(k)=='yes'}
+        if subtype:
+            services['subtype']=subtype
+            for k in ('opening_hours','phone','contact:phone','website','contact:website','access'):
+                if t.get(k): services[k]=t.get(k)
+            for k in ('indoor','outdoor','fee','emergency'):
+                if t.get(k) in ('yes','no'): services[k]=t.get(k)=='yes'
         self.batch.append(dict(osm_id=f'{typ}{obj.orig_id() if typ != "node" else obj.id}',name=t.get('name') or category,category=category,lat=lat,lon=lon,services=services,source='OpenStreetMap',published=True))
         if len(self.batch)>=500:self.flush()
     def node(self,n):
